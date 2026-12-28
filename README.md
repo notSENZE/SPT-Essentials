@@ -63,7 +63,7 @@ But you can't have surgery and run at the same time. You're not *THE* GOAT.
 **RAID MODDABLE**  
 Of course, with a Leatherman multitool, you can take your entire weapon - and I mean the entire weapon - apart right in the middle of a raid.
 
-**ATTACHMENT MOVER**
+**ATTACHMENT MOVER**  
 Heavily inspired by [Tyfon's Weapon Customizer](https://sp-mod.com/mod/1950/weapon-customizer).  
 With “Attachment Mover,” you can adjust any attachment on your weapon in all possible directions using sliders.
 The default key is `F8` in the Edit menu.
