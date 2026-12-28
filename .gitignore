@@ -32,3 +32,13 @@ artifacts/
 
 *.log
 
+
+# Local only - never publish to the repository
+/RELEASE-NOTES.md
+/SPTEssentials Description.md
+/SPTEssentials.sln
+/THIRD-PARTY-NOTICES.md
+/build-release.ps1
+/build-unity-bundles.ps1
+/build.ps1
+/nuget.config
