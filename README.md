@@ -53,7 +53,7 @@ Extraction doors and scripted map gates are deliberately left alone.
 The charge appears in suitable loot containers and on the Flea Market with a base price of 350,000 roubles.
 
 **RAID-LONG PAIN RELIEF**  
-Morphine or ibuprofen only last a few minutes? Bullshit. Now it lasts the whole raid.
+Morphine or Ibuprofen only last a few minutes? Bullshit. Now it lasts the whole raid.
 
 **SPRINT WHILE HEALING/PACKING MAGS**  
 You're the GOAT.  
