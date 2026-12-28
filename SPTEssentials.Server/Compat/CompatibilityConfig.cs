@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SPTEssentials.Server.Compat;
@@ -11,7 +12,8 @@ internal sealed class CompatibilityConfig
 internal sealed class CompatibilityRule
 {
     [JsonPropertyName("TARGET-TPL")]
-    public string TargetTpl { get; init; } = string.Empty;
+    [JsonConverter(typeof(StringOrArrayJsonConverter))]
+    public List<string> TargetTpls { get; init; } = [];
 
     [JsonPropertyName("ALLOWED_TPLS")]
     public List<string> AllowedTpls { get; init; } = [];
@@ -27,6 +29,63 @@ internal sealed class CompatibilityRule
 
     [JsonPropertyName("REPLACE")]
     public bool Replace { get; init; }
+}
+
+internal sealed class StringOrArrayJsonConverter : JsonConverter<List<string>>
+{
+    public override List<string> Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return [];
+        }
+
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            return [reader.GetString() ?? string.Empty];
+        }
+
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            throw new JsonException("Expected a string or an array of strings.");
+        }
+
+        var values = new List<string>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType != JsonTokenType.String)
+            {
+                throw new JsonException("TARGET-TPL arrays can only contain strings.");
+            }
+
+            values.Add(reader.GetString() ?? string.Empty);
+        }
+
+        return values;
+    }
+
+    public override void Write(
+        Utf8JsonWriter writer,
+        List<string> value,
+        JsonSerializerOptions options)
+    {
+        if (value.Count == 1)
+        {
+            writer.WriteStringValue(value[0]);
+            return;
+        }
+
+        writer.WriteStartArray();
+        foreach (var entry in value)
+        {
+            writer.WriteStringValue(entry);
+        }
+
+        writer.WriteEndArray();
+    }
 }
 
 internal sealed class CompatibilitySlotRule

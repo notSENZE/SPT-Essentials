@@ -13,20 +13,23 @@ internal sealed class EssentialsConfig
     internal ConfigEntry<bool> EnableExpandedSpecialSlots { get; }
     internal ConfigEntry<bool> EnableCompatibilityRules { get; }
     internal ConfigEntry<bool> EnableCompactHud { get; }
-    internal ConfigEntry<bool> EnableCustomReticleColor { get; }
     internal ConfigEntry<bool> EnableBreacher { get; }
     internal ConfigEntry<bool> EnableRaidLongPainRelief { get; }
     internal ConfigEntry<bool> EnableSprintWhileHealing { get; }
     internal ConfigEntry<bool> EnableSprintWhilePackingMagazines { get; }
     internal ConfigEntry<bool> EnableRaidModdable { get; }
     internal ConfigEntry<bool> EnableUpdateCheck { get; }
+    internal ConfigEntry<bool> EnableAttachmentMover { get; }
+    internal ConfigEntry<KeyboardShortcut> AttachmentMoverShortcut { get; }
 
     internal ConfigEntry<KeyboardShortcut> PauseShortcut { get; }
-    internal ConfigEntry<Color> ReticleColor { get; }
-    internal ConfigEntry<float> ReticleIntensity { get; }
 
     internal EssentialsConfig(ConfigFile config)
     {
+        EnableAttachmentMover = config.Bind("01 - Modules", "Enable Attachment Mover", true,
+            "Adds a collapsible attachment list with position and rotation sliders. Open a weapon preview or the inventory, then press F8.");
+        AttachmentMoverShortcut = config.Bind("02 - Controls", "Attachment Mover", new KeyboardShortcut(KeyCode.F8),
+            "Shows or hides the Attachment Mover while a weapon preview or inventory is open.");
         EnableFieldArmorRepair = config.Bind(
             "01 - Modules",
             "Enable Field Repair",
@@ -75,12 +78,6 @@ internal sealed class EssentialsConfig
             true,
             "Shows health, energy, hydration and ready-to-use grenades in raids and the Hideout."
         );
-        EnableCustomReticleColor = config.Bind(
-            "01 - Modules",
-            "Enable Custom Reticle Color",
-            true,
-            "Applies one global color to supported collimator, hybrid and magnified-scope reticles."
-        );
         EnableBreacher = config.Bind(
             "01 - Modules",
             "Enable Breacher",
@@ -122,20 +119,6 @@ internal sealed class EssentialsConfig
             "Pause Raid",
             new KeyboardShortcut(KeyCode.DownArrow),
             "Pauses or resumes the current solo raid."
-        );
-        ReticleColor = config.Bind(
-            "03 - Reticle",
-            "Reticle Color",
-            Color.red,
-            "Global color for supported illuminated reticles. Changes apply immediately."
-        );
-        ReticleIntensity = config.Bind(
-            "03 - Reticle",
-            "Reticle Intensity",
-            1f,
-            new ConfigDescription(
-                "Brightness and opacity multiplier for supported illuminated reticles. Changes apply immediately.",
-                new AcceptableValueRange<float>(0.1f, 5f))
         );
     }
 }

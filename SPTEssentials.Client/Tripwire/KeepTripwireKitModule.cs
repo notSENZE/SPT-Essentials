@@ -1,5 +1,7 @@
-using System;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
+using System;
 using System.Threading.Tasks;
 using Comfort.Common;
 using EFT;
@@ -15,13 +17,12 @@ namespace SPTEssentials.Client.Tripwire;
 internal sealed class KeepTripwireKitModule : ClientModule
 {
     private const string KitTemplateId = "666b11055a706400b717cfa5";
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".keeptripwirekit");
 
     protected override string Name => "Keep Tripwire Kit";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(DisarmCompletedPatch));
+        Patch(new DisarmCompletedPatch());
     }
 
     private static async Task ReturnKitAsync(DisarmContext context)
@@ -33,14 +34,14 @@ internal sealed class KeepTripwireKitModule : ClientModule
             var kit = Singleton<ItemFactory>.Instance.CreateItem(controller.NextId.ToString(), KitTemplateId, null);
             kit.SpawnedInSession = false;
 
-            await ChangeItemsOperation.LoadBundles(kit);
+            await ChangeItemsOperation.LoadBundles(kit).AsManaged();
 
             if (context.RaidEnded
                 || context.World == null
                 || !Singleton<GameWorld>.Instantiated
-                || !ReferenceEquals(Singleton<GameWorld>.Instance, context.World)
+                || Singleton<GameWorld>.Instance.Pointer != context.World.Pointer
                 || context.Player == null
-                || !ReferenceEquals(context.World.MainPlayer, context.Player))
+                || context.World.MainPlayer == null || context.World.MainPlayer.Pointer != context.Player.Pointer)
             {
                 return;
             }
@@ -95,17 +96,16 @@ internal sealed class KeepTripwireKitModule : ClientModule
         }
     }
 
-    [HarmonyPatch]
-    private static class DisarmCompletedPatch
+    private sealed class DisarmCompletedPatch : ModulePatch
     {
-        private static MethodBase TargetMethod()
+        protected override MethodBase GetTargetMethod()
         {
-            // SPT 4.1.5's completion callback retains the tool used for this action.
-            return AccessTools.Method(typeof(InteractionContextHelper.CG_GetAvailableActions7), "method_1", new[] { typeof(bool) });
+            // The completion callback retains the tool used for this action.
+            return AccessTools.Method(typeof(InteractionContextHelper.__c__DisplayClass3_0), "_GetAvailableActions_b__2", new[] { typeof(bool) });
         }
 
-        [HarmonyPrefix]
-        private static void Prefix(InteractionContextHelper.CG_GetAvailableActions7 __instance, bool __0, out DisarmContext __state)
+        [PatchPrefix]
+        private static void Prefix(InteractionContextHelper.__c__DisplayClass3_0 __instance, bool __0, out DisarmContext __state)
         {
             __state = null;
             if (!SPTEssentialsPlugin.Settings.EnableKeepTripwireKit.Value
@@ -122,7 +122,7 @@ internal sealed class KeepTripwireKitModule : ClientModule
             var player = __instance.owner?.Player;
             if (!(player is LocalPlayer)
                 || world == null
-                || !ReferenceEquals(world.MainPlayer, player)
+                || world.MainPlayer == null || world.MainPlayer.Pointer != player.Pointer
                 || !player.IsYourPlayer
                 || !player.HealthController.IsAlive
                 || player.InventoryController == null)
@@ -139,7 +139,7 @@ internal sealed class KeepTripwireKitModule : ClientModule
             };
         }
 
-        [HarmonyPostfix]
+        [PatchPostfix]
         private static void Postfix(DisarmContext __state)
         {
             if (__state == null

@@ -1,6 +1,6 @@
-using System;
+﻿using System;
 using System.Linq;
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using EFT;
 using EFT.HealthSystem;
 using EFT.InventoryLogic;
@@ -271,8 +271,13 @@ namespace SPTEssentials.Client.CompactHud
                 return 0;
             }
 
+            var slots = new Il2CppSystem.Collections.Generic.List<EquipmentSlot>();
+            foreach (var slot in GrenadeSlots)
+            {
+                slots.Add(slot);
+            }
             int count = 0;
-            foreach (Item item in inventory.GetItemsInSlots(GrenadeSlots))
+            foreach (Item item in inventory.GetItemsInSlots(slots))
             {
                 if (item is ThrowWeap grenade)
                 {
@@ -444,64 +449,34 @@ namespace SPTEssentials.Client.CompactHud
             }
 
             _nextVisualLoadAttempt = Time.unscaledTime + VisualLoadRetryInterval;
-            if (!Chainloader.PluginInfos.TryGetValue(WttPluginGuid, out var pluginInfo)
+            if (!IL2CPPChainloader.Instance.Plugins.TryGetValue(WttPluginGuid, out var pluginInfo)
                 || pluginInfo.Instance is not WTTClientCommonLib.WTTClientCommonLib commonLib
                 || commonLib.AssetLoader == null)
             {
                 return;
             }
 
-            commonLib.AssetLoader.LoadPrefabFromBundle(BundleName, PrefabName);
-
-            foreach (AssetBundle loadedBundle in AssetBundle.GetAllLoadedAssetBundles())
+            var prefab = commonLib.AssetLoader.LoadPrefabFromBundle(BundleName, PrefabName);
+            if (prefab == null) return;
+            var text = prefab.GetComponent<TextMesh>();
+            if (text != null && text.font != null) _hudFont = text.font;
+            foreach (var renderer in prefab.GetComponentsInChildren<SpriteRenderer>(true))
             {
-                string[] assetNames = loadedBundle.GetAllAssetNames();
-                string fontPath = FindAssetPath(assetNames, "/harmonyos_sans_black.ttf");
-                string healthPath = FindAssetPath(assetNames, "/health.png");
-                string energyPath = FindAssetPath(assetNames, "/energy.png");
-                string hydrationPath = FindAssetPath(assetNames, "/hydration.png");
-                string grenadePath = FindAssetPath(assetNames, "/grenades.png");
-                if (fontPath == null || healthPath == null || energyPath == null || hydrationPath == null || grenadePath == null)
+                if (renderer.sprite == null || renderer.sprite.texture == null) continue;
+                var icon = CreateAlphaMaskCopy(renderer.sprite.texture, "CompactHUD " + renderer.name);
+                switch (renderer.name)
                 {
-                    continue;
+                    case "health": UnityEngine.Object.Destroy(_healthIcon); _healthIcon = icon; break;
+                    case "energy": UnityEngine.Object.Destroy(_energyIcon); _energyIcon = icon; break;
+                    case "hydration": UnityEngine.Object.Destroy(_hydrationIcon); _hydrationIcon = icon; break;
+                    case "grenades": UnityEngine.Object.Destroy(_grenadeIcon); _grenadeIcon = icon; break;
+                    default: UnityEngine.Object.Destroy(icon); break;
                 }
-
-                Font loadedFont = loadedBundle.LoadAsset<Font>(fontPath);
-                Texture2D healthSource = loadedBundle.LoadAsset<Texture2D>(healthPath);
-                Texture2D energySource = loadedBundle.LoadAsset<Texture2D>(energyPath);
-                Texture2D hydrationSource = loadedBundle.LoadAsset<Texture2D>(hydrationPath);
-                Texture2D grenadeSource = loadedBundle.LoadAsset<Texture2D>(grenadePath);
-                if (loadedFont == null || healthSource == null || energySource == null || hydrationSource == null || grenadeSource == null)
-                {
-                    continue;
-                }
-
-                Texture2D healthIcon = CreateAlphaMaskCopy(healthSource, "CompactHUD Health");
-                Texture2D energyIcon = CreateAlphaMaskCopy(energySource, "CompactHUD Energy");
-                Texture2D hydrationIcon = CreateAlphaMaskCopy(hydrationSource, "CompactHUD Hydration");
-                Texture2D grenadeIcon = CreateAlphaMaskCopy(grenadeSource, "CompactHUD Grenade");
-
-                UnityEngine.Object.Destroy(_healthIcon);
-                UnityEngine.Object.Destroy(_energyIcon);
-                UnityEngine.Object.Destroy(_hydrationIcon);
-                UnityEngine.Object.Destroy(_grenadeIcon);
-
-                _healthIcon = healthIcon;
-                _energyIcon = energyIcon;
-                _hydrationIcon = hydrationIcon;
-                _grenadeIcon = grenadeIcon;
-                _hudFont = loadedFont;
-                _visualAssetsLoaded = true;
-                _labelStyle = null;
-                _valueStyle = null;
-                _styledScale = -1f;
-                return;
             }
-        }
-
-        private static string FindAssetPath(string[] assetNames, string suffix)
-        {
-            return assetNames.FirstOrDefault(path => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+            _visualAssetsLoaded = true;
+            _labelStyle = null;
+            _valueStyle = null;
+            _styledScale = -1f;
         }
 
         private static Texture2D CreateAlphaMaskCopy(Texture2D source, string name)

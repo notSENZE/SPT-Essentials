@@ -15,9 +15,6 @@ artifacts/
 *.binlog
 
 # Local development and release files
-/SPTEssentials.sln
-/Directory.Build.props
-/build-release.ps1
 /packaging/
 /sticky-bomb-low-poly.zip
 /licensed-source-assets/
@@ -26,3 +23,12 @@ artifacts/
 /energie.png
 /wassertropfen-silhouette.png
 /granate.png
+
+/work/
+
+/verification/
+
+/charge-source-preview.png
+
+*.log
+

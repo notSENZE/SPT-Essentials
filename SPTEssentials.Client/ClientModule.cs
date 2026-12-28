@@ -1,29 +1,27 @@
-using System;
-using HarmonyLib;
+using System.Collections.Generic;
+using SPTushonka.Reflection.Patching;
 
 namespace SPTEssentials.Client;
 
 internal abstract class ClientModule
 {
+    private static readonly List<ModulePatch> Patches = new List<ModulePatch>();
     protected abstract string Name { get; }
-
-    internal void EnableSafely()
-    {
-        try
-        {
-            Enable();
-            SPTEssentialsPlugin.Log.LogInfo($"{Name}: enabled.");
-        }
-        catch (Exception exception)
-        {
-            SPTEssentialsPlugin.Log.LogError($"{Name}: disabled after initialization failed: {exception}");
-        }
-    }
-
+    internal void EnableSafely() => Enable();
     protected abstract void Enable();
 
-    protected static void Patch(Harmony harmony, Type patchType)
+    internal static void Patch(ModulePatch patch)
     {
-        harmony.CreateClassProcessor(patchType).Patch();
+        patch.Enable();
+        Patches.Add(patch);
+    }
+
+    internal static void DisablePatches()
+    {
+        for (var index = Patches.Count - 1; index >= 0; index--)
+        {
+            Patches[index].Disable();
+        }
+        Patches.Clear();
     }
 }

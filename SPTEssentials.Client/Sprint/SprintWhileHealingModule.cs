@@ -1,3 +1,5 @@
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
@@ -8,26 +10,26 @@ internal sealed class SprintWhileHealingModule : ClientModule
 {
     private const string CmsTemplateId = "5d02778e86f774203e7dedbe";
     private const string Surv12TemplateId = "5d02797c86f774203f38e30a";
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".sprintwhilehealing");
 
     protected override string Name => "Sprint While Healing";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(CanSprintPatch));
+        Patch(new CanSprintPatch());
     }
 
-    [HarmonyPatch(typeof(MovementContext), nameof(MovementContext.CanSprint), MethodType.Getter)]
-    private static class CanSprintPatch
+    private sealed class CanSprintPatch : ModulePatch
     {
-        [HarmonyPostfix]
-        private static void Postfix(MovementContext __instance, Player ____player, ref bool __result)
+        protected override MethodBase GetTargetMethod() => AccessTools.PropertyGetter(typeof(MovementContext), nameof(MovementContext.CanSprint));
+
+        [PatchPostfix]
+        private static void Postfix(MovementContext __instance, ref bool __result)
         {
             if (__result
                 || !SPTEssentialsPlugin.Settings.EnableSprintWhileHealing.Value
-                || ____player == null
-                || !____player.IsYourPlayer
-                || !(____player.HandsController is Player.MedsController medsController)
+                || __instance._player == null
+                || !__instance._player.IsYourPlayer
+                || !(__instance._player.HandsController is Player.MedsController medsController)
                 || IsSurgeryKit(medsController.Item))
             {
                 return;

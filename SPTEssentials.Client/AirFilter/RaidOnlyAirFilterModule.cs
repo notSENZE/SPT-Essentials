@@ -1,3 +1,5 @@
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using EFT.Hideout;
 using HarmonyLib;
 
@@ -5,20 +7,20 @@ namespace SPTEssentials.Client.AirFilter;
 
 internal sealed class RaidOnlyAirFilterModule : ClientModule
 {
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".airfilter");
 
     protected override string Name => "Smart Air Filter";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(AirFilterStartPatch));
-        Patch(_harmony, typeof(AirFilterUpdatePatch));
+        Patch(new AirFilterStartPatch());
+        Patch(new AirFilterUpdatePatch());
     }
 
-    [HarmonyPatch(typeof(AirFilteringUnitBehaviour), nameof(AirFilteringUnitBehaviour.Start), typeof(float))]
-    private static class AirFilterStartPatch
+    private sealed class AirFilterStartPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(AirFilteringUnitBehaviour), nameof(AirFilteringUnitBehaviour.Start), new[] { typeof(float) });
+
+        [PatchPrefix]
         private static void Prefix(ref float profileDecayTime)
         {
             if (!SPTEssentialsPlugin.Settings.EnableSmartAirFilter.Value)
@@ -30,10 +32,11 @@ internal sealed class RaidOnlyAirFilterModule : ClientModule
         }
     }
 
-    [HarmonyPatch(typeof(AirFilteringUnitBehaviour), nameof(AirFilteringUnitBehaviour.Update), typeof(float))]
-    private static class AirFilterUpdatePatch
+    private sealed class AirFilterUpdatePatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(AirFilteringUnitBehaviour), nameof(AirFilteringUnitBehaviour.Update), new[] { typeof(float) });
+
+        [PatchPrefix]
         private static void Prefix(AirFilteringUnitBehaviour __instance, out ConsumptionState __state)
         {
             __state = default;
@@ -52,7 +55,7 @@ internal sealed class RaidOnlyAirFilterModule : ClientModule
             consumer.Consumption = 0f;
         }
 
-        [HarmonyPostfix]
+        [PatchPostfix]
         private static void Postfix(ConsumptionState __state)
         {
             if (__state.Applied && __state.Consumer != null)

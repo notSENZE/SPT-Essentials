@@ -1,8 +1,11 @@
+﻿using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using Comfort.Common;
 using EFT;
 using EFT.CameraControl;
@@ -15,7 +18,7 @@ using EFT.UI;
 using EFT.UI.Screens;
 using HarmonyLib;
 using UnityEngine;
-using GameEffects = Systems.Effects.Effects;
+using GameEffects = Il2CppSystems.Effects.Effects;
 
 namespace SPTEssentials.Client.Breacher;
 
@@ -33,7 +36,6 @@ internal sealed class BreachingChargeModule
     private const float InteractionDistance = 4f;
     private const float DoorSurfaceOffset = 0.015f;
 
-    private readonly Harmony _harmony = new(SPTEssentialsPlugin.PluginGuid + ".breachingcharge");
     private readonly List<PlacedBreachingCharge> _charges = new();
     private readonly Dictionary<Door, PlacedBreachingCharge> _chargesByDoor = new();
 
@@ -57,9 +59,9 @@ internal sealed class BreachingChargeModule
         }
 
         _activeModule = this;
-        _harmony.CreateClassProcessor(typeof(DoorActionsPatch)).Patch();
-        _harmony.CreateClassProcessor(typeof(KeycardDoorActionsPatch)).Patch();
-        _harmony.CreateClassProcessor(typeof(InputDispatchPatch)).Patch();
+        ClientModule.Patch(new DoorActionsPatch());
+        ClientModule.Patch(new KeycardDoorActionsPatch());
+        ClientModule.Patch(new InputDispatchPatch());
     }
 
     internal void Update()
@@ -79,7 +81,8 @@ internal sealed class BreachingChargeModule
             return;
         }
 
-        UpdateRecovery(player);
+        if (_charges.Count > 0) UpdateRecovery(player);
+        else ResetRecovery();
     }
 
     internal void OnGui()
@@ -109,7 +112,6 @@ internal sealed class BreachingChargeModule
 
     internal void Shutdown()
     {
-        _harmony.UnpatchSelf();
         if (ReferenceEquals(_activeModule, this))
         {
             _activeModule = null;
@@ -139,13 +141,53 @@ internal sealed class BreachingChargeModule
         {
             Name = PlantActionName,
             Disabled = _inventoryOperationPending,
-            Action = () =>
+            Action = new Action(() =>
             {
                 owner.ClearInteractionState();
                 TryPlantCharge(owner.Player, door);
-            }
+            })
         });
         state.Error = null;
+    }
+
+    private void TryPlantFromShortcut(Player player)
+    {
+        if (!SPTEssentialsPlugin.Settings.EnableBreacher.Value || !TryGetRaidPlayer(out var currentPlayer)
+            || currentPlayer.Pointer != player.Pointer || player.IsInventoryOpened)
+        {
+            return;
+        }
+        var camera = GetPlayerCamera(player);
+        if (camera == null) return;
+        var hits = Physics.RaycastAll(camera.transform.position, camera.transform.forward, InteractionDistance,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        foreach (var hit in hits.OrderBy(hit => hit.distance))
+        {
+            if (hit.collider == null || hit.collider.transform.IsChildOf(player.Transform.Original)) continue;
+            var door = hit.collider.GetComponentInParent<Door>();
+            if (IsEligibleDoor(door))
+            {
+                TryPlantCharge(player, door);
+                return;
+            }
+            break;
+        }
+        Notify("Aim at a closed door within reach to place the Breaching Charge.");
+    }
+
+    private static bool TryGetBoundSlot(ECommand command, out EBoundItem slot)
+    {
+        switch (command)
+        {
+            case ECommand.SelectFastSlot4: slot = EBoundItem.Item4; return true;
+            case ECommand.SelectFastSlot5: slot = EBoundItem.Item5; return true;
+            case ECommand.SelectFastSlot6: slot = EBoundItem.Item6; return true;
+            case ECommand.SelectFastSlot7: slot = EBoundItem.Item7; return true;
+            case ECommand.SelectFastSlot8: slot = EBoundItem.Item8; return true;
+            case ECommand.SelectFastSlot9: slot = EBoundItem.Item9; return true;
+            case ECommand.SelectFastSlot0: slot = EBoundItem.Item10; return true;
+            default: slot = default; return false;
+        }
     }
 
     private void TryPlantCharge(Player player, Door door)
@@ -225,8 +267,8 @@ internal sealed class BreachingChargeModule
 
         _pendingPlacement = null;
         if (!Singleton<GameWorld>.Instantiated
-            || !ReferenceEquals(Singleton<GameWorld>.Instance, placement.World)
-            || !ReferenceEquals(currentPlayer, placement.Player)
+            || Singleton<GameWorld>.Instance.Pointer != placement.World.Pointer
+            || currentPlayer.Pointer != placement.Player.Pointer
             || !IsEligibleDoor(placement.Door)
             || _chargesByDoor.ContainsKey(placement.Door))
         {
@@ -290,8 +332,10 @@ internal sealed class BreachingChargeModule
             return _chargePrefab;
         }
 
-        foreach (var loadedBundle in AssetBundle.GetAllLoadedAssetBundles())
+        var bundles = AssetBundle.GetAllLoadedAssetBundles_Native();
+        for (var index = 0; index < bundles.Length; index++)
         {
+            var loadedBundle = bundles[index];
             var assetPath = loadedBundle.GetAllAssetNames()
                 .FirstOrDefault(name => string.Equals(name, PrefabAssetPath, StringComparison.OrdinalIgnoreCase));
             if (assetPath == null)
@@ -299,14 +343,14 @@ internal sealed class BreachingChargeModule
                 continue;
             }
 
-            _chargePrefab = loadedBundle.LoadAsset<GameObject>(assetPath);
+            _chargePrefab = loadedBundle.LoadAsset(assetPath, Il2CppInterop.Runtime.Il2CppType.Of<GameObject>()).Cast<GameObject>();
             if (_chargePrefab != null)
             {
                 return _chargePrefab;
             }
         }
 
-        if (!Chainloader.PluginInfos.TryGetValue(WttPluginGuid, out var pluginInfo)
+        if (!IL2CPPChainloader.Instance.Plugins.TryGetValue(WttPluginGuid, out var pluginInfo)
             || pluginInfo.Instance is not WTTClientCommonLib.WTTClientCommonLib commonLib
             || commonLib.AssetLoader == null)
         {
@@ -379,7 +423,7 @@ internal sealed class BreachingChargeModule
             return;
         }
 
-        if (!ReferenceEquals(_recoveryTarget, target))
+        if (_recoveryTarget != target)
         {
             _recoveryTarget = target;
             _recoveryProgress = 0f;
@@ -416,7 +460,7 @@ internal sealed class BreachingChargeModule
             var controller = player.InventoryController;
             var item = Singleton<ItemFactory>.Instance.CreateItem(controller.NextId.ToString(), ItemTemplateId, null);
             item.SpawnedInSession = false;
-            await ChangeItemsOperation.LoadBundles(item);
+            await ChangeItemsOperation.LoadBundles(item).AsManaged();
 
             if (!TryFindInventoryAddress(player, item, out var address))
             {
@@ -484,8 +528,8 @@ internal sealed class BreachingChargeModule
             Physics.DefaultRaycastLayers,
             QueryTriggerInteraction.Collide);
 
-        Array.Sort(hits, (left, right) => left.distance.CompareTo(right.distance));
-        foreach (var hit in hits)
+        var sortedHits = hits.OrderBy(hit => hit.distance);
+        foreach (var hit in sortedHits)
         {
             if (hit.collider == null || hit.collider.transform.IsChildOf(player.Transform.Original))
             {
@@ -520,8 +564,8 @@ internal sealed class BreachingChargeModule
                 InteractionDistance,
                 Physics.DefaultRaycastLayers,
                 QueryTriggerInteraction.Ignore);
-            Array.Sort(hits, (left, right) => left.distance.CompareTo(right.distance));
-            foreach (var hit in hits)
+            var sortedHits = hits.OrderBy(hit => hit.distance);
+            foreach (var hit in sortedHits)
             {
                 if (hit.collider?.GetComponentInParent<Door>() != door)
                 {
@@ -675,37 +719,53 @@ internal sealed class BreachingChargeModule
             null);
     }
 
-    [HarmonyPatch(typeof(InteractionContextHelper), nameof(InteractionContextHelper.GetAvailableActions), typeof(GamePlayerOwner), typeof(Door))]
-    private static class DoorActionsPatch
+    private sealed class DoorActionsPatch : ModulePatch
     {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(InteractionContextHelper), nameof(InteractionContextHelper.GetAvailableActions), new[] { typeof(GamePlayerOwner), typeof(Door) });
+
+        [PatchPostfix]
         private static void Postfix(GamePlayerOwner owner, Door door, AvailableInteractionState __result)
         {
             _activeModule?.AddPlantAction(owner, door, __result);
         }
     }
 
-    [HarmonyPatch(typeof(InteractionContextHelper), nameof(InteractionContextHelper.GetAvailableActions), typeof(GamePlayerOwner), typeof(KeycardDoor), typeof(bool))]
-    private static class KeycardDoorActionsPatch
+    private sealed class KeycardDoorActionsPatch : ModulePatch
     {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(InteractionContextHelper), nameof(InteractionContextHelper.GetAvailableActions), new[] { typeof(GamePlayerOwner), typeof(KeycardDoor), typeof(bool) });
+
+        [PatchPostfix]
         private static void Postfix(GamePlayerOwner owner, KeycardDoor door, AvailableInteractionState __result)
         {
             _activeModule?.AddPlantAction(owner, door, __result);
         }
     }
 
-    [HarmonyPatch(typeof(InputManager), nameof(InputManager.DispatchInput))]
-    private static class InputDispatchPatch
+    private sealed class InputDispatchPatch : ModulePatch
     {
-        private static void Prefix(List<ECommand> commandsList)
-        {
-            if (_activeModule?._recoveryTarget == null || commandsList == null)
-            {
-                return;
-            }
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(GamePlayerOwner), nameof(GamePlayerOwner.TranslateCommand));
 
-            commandsList.RemoveAll(command =>
-                command == ECommand.BeginInteracting
-                || command == ECommand.EndInteracting);
+        [PatchPrefix]
+        private static bool Prefix(GamePlayerOwner __instance, ECommand command, ref InputNode.ETranslateResult __result)
+        {
+            var player = __instance.Player;
+            if (_activeModule != null && player != null && player.IsYourPlayer && TryGetBoundSlot(command, out var slot))
+            {
+                var item = player.Inventory?.FastAccess?.GetBoundItem(slot);
+                if (item?.StringTemplateId == ItemTemplateId)
+                {
+                    _activeModule.TryPlantFromShortcut(player);
+                    __result = InputNode.ETranslateResult.Block;
+                    return false;
+                }
+            }
+            if (_activeModule?._recoveryTarget != null && __instance.Player != null && __instance.Player.IsYourPlayer
+                && (command == ECommand.BeginInteracting || command == ECommand.EndInteracting))
+            {
+                __result = InputNode.ETranslateResult.Block;
+                return false;
+            }
+            return true;
         }
     }
 

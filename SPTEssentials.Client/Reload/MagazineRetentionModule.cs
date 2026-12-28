@@ -1,5 +1,6 @@
-using System;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
+using System;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
@@ -8,28 +9,26 @@ namespace SPTEssentials.Client.Reload;
 
 internal sealed class MagazineRetentionModule : ClientModule
 {
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".magazineretention");
 
     protected override string Name => "Quickload Mag Saver";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(RetainMagazinePatch));
+        Patch(new RetainMagazinePatch());
     }
 
-    [HarmonyPatch]
-    private static class RetainMagazinePatch
+    private sealed class RetainMagazinePatch : ModulePatch
     {
         private static bool _warningLogged;
 
-        private static MethodBase TargetMethod()
+        protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(
                 typeof(Player.FirearmController.ReloadExternalMagResult),
                 nameof(Player.FirearmController.ReloadExternalMagResult.Run));
         }
 
-        [HarmonyPrefix]
+        [PatchPrefix]
         [HarmonyPriority(Priority.Low)]
         private static void Prefix(
             ItemController itemController,

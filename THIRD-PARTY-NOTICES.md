@@ -1,4 +1,4 @@
-# Third-party notices
+﻿# Third-party notices
 
 I adapted and reimplemented parts of SPT Essentials based on the MIT-licensed projects listed below.
 I include their copyright and license notices both to comply with their licenses and to credit the people who shared their work.
@@ -41,6 +41,11 @@ I wrote Compact HUD independently and did not copy, modify or distribute Game Pa
 - License: HarmonyOS Sans Fonts License Agreement; see `licenses/HarmonyOS-Sans-License.txt`
 
 Compact HUD uses an unmodified copy of HarmonyOS Sans Black. The font is embedded in the Compact HUD AssetBundle and is not distributed as a standalone font package.
+
+## Attachment Mover / Weapon Customizer
+
+- Functional inspiration: [tyfon7/WeaponCustomizer](https://github.com/tyfon7/WeaponCustomizer).
+- Attachment Mover was written independently for SPT Essentials. No Weapon Customizer source code, assets or dependencies were copied, adapted or distributed. Its menu, data format and SPT integration are independently implemented. The reference source was examined to verify behavior; no reference source files or assets are included in this project or release.
 
 ## Sticky Bomb Low-Poly
 

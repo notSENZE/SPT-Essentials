@@ -28,10 +28,8 @@ public sealed class EssentialsServerConfig
     private void Load()
     {
         var configPath = FindConfigPath();
-        if (configPath is null)
+        if (configPath is null || !File.Exists(configPath))
         {
-            _logger.Info(
-                $"{ModInfo.LogPrefix} {ConfigFileName} was not found yet. Server modules will use their defaults.");
             return;
         }
 

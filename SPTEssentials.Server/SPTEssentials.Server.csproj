@@ -1,11 +1,12 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <SPTInstallPath Condition="'$(SPTInstallPath)' == ''">S:\SPT-5</SPTInstallPath>
     <RootNamespace>SPTEssentials.Server</RootNamespace>
     <AssemblyName>SPTEssentials.Server</AssemblyName>
-    <Version>1.6.0</Version>
-    <AssemblyVersion>1.6.0.0</AssemblyVersion>
-    <FileVersion>1.6.0.0</FileVersion>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
     <Authors>Senze</Authors>
     <Company>Senze</Company>
     <Product>SPT Essentials</Product>
@@ -57,8 +58,11 @@
 
   <Target Name="ValidateSPTServerReferences" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(SPTInstallPath)\SPT_Runtime\0Harmony.dll')"
-           Text="SPT server assemblies were not found. Set SPTInstallPath to an SPT 4.1.x installation." />
+           Text="SPT server assemblies were not found. Set SPTInstallPath to an SPT 5.0 installation." />
     <Error Condition="!Exists('$(SPTInstallPath)\SPT_Runtime\user\mods\WTT-ServerCommonLib\WTT-ServerCommonLib.dll')"
-           Text="WTT-ServerCommonLib 3.x was not found in the selected SPT installation." />
+           Text="WTT-ServerCommonLib for SPT 5.0 was not found in the selected SPT installation." />
   </Target>
+  <ItemGroup>
+    <Compile Include="..\SPTEssentials.Client\AttachmentMover\AttachmentSettings.cs" Link="AttachmentMover\AttachmentSettings.cs" />
+  </ItemGroup>
 </Project>

@@ -1,3 +1,5 @@
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,14 +20,13 @@ internal sealed class BreacherModule : ClientModule
     private const float ExplosiveDoorSearchRadius = 1.25f;
     private static readonly BreacherShotCounter ShotCounter = new BreacherShotCounter();
     private static readonly HashSet<int> DiagnosedColliders = new HashSet<int>();
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".breacher");
 
     protected override string Name => "Breacher";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(ApplyHitPatch));
-        Patch(_harmony, typeof(RocketExplosionPatch));
+        Patch(new ApplyHitPatch());
+        Patch(new RocketExplosionPatch());
         GameWorld.OnDispose += Reset;
         SPTEssentialsPlugin.Settings.EnableBreacher.SettingChanged += OnSettingChanged;
     }
@@ -34,7 +35,6 @@ internal sealed class BreacherModule : ClientModule
     {
         GameWorld.OnDispose -= Reset;
         SPTEssentialsPlugin.Settings.EnableBreacher.SettingChanged -= OnSettingChanged;
-        _harmony.UnpatchSelf();
         Reset();
     }
 
@@ -259,10 +259,11 @@ internal sealed class BreacherModule : ClientModule
             || name.IndexOf("pad", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    [HarmonyPatch(typeof(BallisticCollider), nameof(BallisticCollider.ApplyHit))]
-    private static class ApplyHitPatch
+    private sealed class ApplyHitPatch : ModulePatch
     {
-        [HarmonyPostfix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BallisticCollider), nameof(BallisticCollider.ApplyHit));
+
+        [PatchPostfix]
         private static void Postfix(BallisticCollider __instance, DamageInfo __0)
         {
             if (!SPTEssentialsPlugin.Settings.EnableBreacher.Value
@@ -307,32 +308,31 @@ internal sealed class BreacherModule : ClientModule
         }
     }
 
-    [HarmonyPatch(typeof(RocketProjectile), "Explosion")]
-    private static class RocketExplosionPatch
+    private sealed class RocketExplosionPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(RocketProjectile), "Explosion");
+
+        [PatchPrefix]
         private static void Prefix(
-            EFT.Ballistics.Shot ____rocketShot,
-            IPlayer ____owner,
-            Weapon ____weapon)
+            RocketProjectile __instance)
         {
             if (!SPTEssentialsPlugin.Settings.EnableBreacher.Value
-                || ____owner == null
-                || !____owner.IsYourPlayer
+                || __instance._owner == null
+                || !__instance._owner.IsYourPlayer
                 || !ExplosiveBreacherRules.IsBreachingRocketLauncher(
-                    ____weapon?.TemplateId))
+                    __instance._weapon?.TemplateId))
             {
                 return;
             }
 
-            var explosionPosition = ____rocketShot != null
-                ? ____rocketShot.HitPoint
-                : ____owner.Position;
+            var explosionPosition = __instance._rocketShot != null
+                ? __instance._rocketShot.HitPoint
+                : __instance._owner.Position;
             var door = FindNearestExplosiveDoor(
                 explosionPosition,
-                ____rocketShot?.HitCollider,
-                ____rocketShot?.HittedBallisticCollider);
-            OpenExplosiveDoor(door, ____owner.Position);
+                __instance._rocketShot?.HitCollider,
+                __instance._rocketShot?.HittedBallisticCollider);
+            OpenExplosiveDoor(door, __instance._owner.Position);
         }
     }
 }

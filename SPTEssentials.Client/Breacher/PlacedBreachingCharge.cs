@@ -4,8 +4,10 @@ using UnityEngine;
 
 namespace SPTEssentials.Client.Breacher;
 
-internal sealed class PlacedBreachingCharge : MonoBehaviour
+public sealed class PlacedBreachingCharge : MonoBehaviour
 {
+    public PlacedBreachingCharge(System.IntPtr pointer) : base(pointer) { }
+
     internal Door Door;
     internal Player PlacedBy;
     internal float DetonationTime;

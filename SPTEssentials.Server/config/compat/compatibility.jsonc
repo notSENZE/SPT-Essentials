@@ -1,9 +1,14 @@
 {
   "rules": [
-    // Container or case example:
+    // Container or case example. TARGET-TPL accepts one ID or an array of IDs.
+    // A category ID in TARGET-TPL applies the rule to all items below that category.
     // {
-    //   "TARGET-TPL": "PUT_TARGET_CONTAINER_TPL_HERE",
+    //   "TARGET-TPL": [
+    //     "PUT_TARGET_CONTAINER_OR_CATEGORY_TPL_HERE",
+    //     "PUT_ANOTHER_TARGET_TPL_HERE"
+    //   ],
     //   "ALLOWED_TPLS": [
+    //     // Item IDs and category IDs are supported here.
     //     "PUT_ALLOWED_ITEM_OR_CATEGORY_TPL_HERE"
     //   ],
     //   "GRID_INDEXES": null,

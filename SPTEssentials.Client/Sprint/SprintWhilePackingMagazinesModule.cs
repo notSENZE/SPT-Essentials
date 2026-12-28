@@ -1,150 +1,110 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using EFT;
+using Comfort.Common;
+using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 
 namespace SPTEssentials.Client.Sprint;
 
 internal sealed class SprintWhilePackingMagazinesModule : ClientModule
 {
     private const string ControllerTypeName = "ContinuousLoadAmmo.Controllers.LoadAmmoController";
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".sprintwhilepackingmagazines");
+    [ThreadStatic] private static int _packingCallDepth;
     private static bool _sprintConditionWasApplied;
     private static bool _speedLimitWasApplied;
-
+    private static MethodBase _moveNext;
     protected override string Name => "Sprint While Packing Magazines";
 
     protected override void Enable()
     {
-        var controllerType = AccessTools.TypeByName(ControllerTypeName);
-        if (controllerType == null)
+        if (!IL2CPPChainloader.Instance.Plugins.TryGetValue("com.ozen.continuousloadammo", out var plugin)) return;
+        var controller = plugin.Instance.GetType().Assembly.GetType(ControllerTypeName);
+        if (controller == null) return;
+        var method = AccessTools.Method(controller, "SetPlayerStateAsync", new[] { typeof(bool) });
+        var stateMachine = method?.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+        _moveNext = stateMachine == null ? null : AccessTools.Method(stateMachine, "MoveNext");
+        if (_moveNext == null)
         {
-            SPTEssentialsPlugin.Log.LogInfo(
-                "Sprint While Packing Magazines: Continuous Load Ammo was not found; compatibility remains inactive.");
+            SPTEssentialsPlugin.Log.LogWarning("Continuous Load Ammo has an unsupported state handler; sprint compatibility is inactive.");
             return;
         }
-
-        var setPlayerState = AccessTools.Method(controllerType, "SetPlayerStateAsync", new[] { typeof(bool) });
-        var stateMachine = setPlayerState?.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
-        var moveNext = stateMachine == null ? null : AccessTools.Method(stateMachine, "MoveNext");
-        if (moveNext == null)
-        {
-            throw new MissingMethodException(
-                "Continuous Load Ammo's SetPlayerStateAsync state machine could not be found.");
-        }
-
-        _harmony.Patch(
-            moveNext,
-            transpiler: new HarmonyMethod(
-                typeof(SprintWhilePackingMagazinesModule),
-                nameof(Transpiler)));
+        Patch(new PackingCallPatch());
+        Patch(new SetConditionPatch());
+        Patch(new SetSpeedPatch());
     }
 
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    private sealed class SpeedState
     {
-        var setPhysicalCondition = AccessTools.Method(
-            typeof(MovementContext),
-            nameof(MovementContext.SetPhysicalCondition),
-            new[] { typeof(EPhysicalCondition), typeof(bool) });
-        var changeSpeedLimit = AccessTools.Method(
-            typeof(MovementContext),
-            nameof(MovementContext.ChangeSpeedLimit),
-            new[] { typeof(float), typeof(Player.ESpeedLimit) });
-        var removeSpeedLimit = AccessTools.Method(
-            typeof(MovementContext),
-            nameof(MovementContext.RemoveStateSpeedLimit),
-            new[] { typeof(Player.ESpeedLimit) });
+        internal MovementContext Movement;
+        internal float Speed;
+        internal bool HasTiming;
+        internal float Timing;
+    }
 
-        var setPhysicalConditionReplacement = AccessTools.Method(
-            typeof(SprintWhilePackingMagazinesModule),
-            nameof(SetPackingPhysicalCondition));
-        var changeSpeedLimitReplacement = AccessTools.Method(
-            typeof(SprintWhilePackingMagazinesModule),
-            nameof(SetPackingSpeedLimit));
-        var removeSpeedLimitReplacement = AccessTools.Method(
-            typeof(SprintWhilePackingMagazinesModule),
-            nameof(RemovePackingSpeedLimit));
-
-        var replacementCount = 0;
-        foreach (var instruction in instructions)
+    private sealed class PackingCallPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => _moveNext;
+        [PatchPrefix]
+        private static void Prefix(out SpeedState __state)
         {
-            if (instruction.Calls(setPhysicalCondition))
+            __state = null;
+            var movement = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance.MainPlayer?.MovementContext : null;
+            if (movement != null && !_speedLimitWasApplied && movement._speedLimits.TryGetValue((Player.ESpeedLimit)0, out var speed))
             {
-                instruction.opcode = OpCodes.Call;
-                instruction.operand = setPhysicalConditionReplacement;
-                replacementCount++;
+                __state = new SpeedState { Movement = movement, Speed = speed };
+                __state.HasTiming = movement._speedLimitTimings.TryGetValue((Player.ESpeedLimit)0, out __state.Timing);
             }
-            else if (instruction.Calls(changeSpeedLimit))
-            {
-                instruction.opcode = OpCodes.Call;
-                instruction.operand = changeSpeedLimitReplacement;
-                replacementCount++;
-            }
-            else if (instruction.Calls(removeSpeedLimit))
-            {
-                instruction.opcode = OpCodes.Call;
-                instruction.operand = removeSpeedLimitReplacement;
-                replacementCount++;
-            }
-
-            yield return instruction;
+            _packingCallDepth++;
         }
-
-        if (replacementCount != 3)
+        [PatchFinalizer]
+        private static void Finalizer(SpeedState __state)
         {
-            SPTEssentialsPlugin.Log.LogWarning(
-                $"Sprint While Packing Magazines expected three Continuous Load Ammo calls but found {replacementCount}.");
+            _packingCallDepth--;
+            if (__state != null && !__state.Movement._speedLimits.ContainsKey((Player.ESpeedLimit)0))
+            {
+                __state.Movement._speedLimits[(Player.ESpeedLimit)0] = __state.Speed;
+                if (__state.HasTiming) __state.Movement._speedLimitTimings[(Player.ESpeedLimit)0] = __state.Timing;
+                __state.Movement.MarkSpeedLimitForUpdate();
+            }
         }
     }
 
-    private static bool SetPackingPhysicalCondition(
-        MovementContext movementContext,
-        EPhysicalCondition condition,
-        bool enabled)
+    private sealed class SetConditionPatch : ModulePatch
     {
-        if (condition != EPhysicalCondition.SprintDisabled)
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovementContext), nameof(MovementContext.SetPhysicalCondition));
+        [PatchPrefix]
+        private static bool Prefix(EPhysicalCondition c, bool val, ref bool __result)
         {
-            return movementContext.SetPhysicalCondition(condition, enabled);
-        }
-
-        if (enabled)
-        {
-            _sprintConditionWasApplied = !SPTEssentialsPlugin.Settings.EnableSprintWhilePackingMagazines.Value;
-            return _sprintConditionWasApplied
-                && movementContext.SetPhysicalCondition(condition, true);
-        }
-
-        if (!_sprintConditionWasApplied)
-        {
+            if (_packingCallDepth == 0 || c != EPhysicalCondition.SprintDisabled) return true;
+            if (val)
+            {
+                _sprintConditionWasApplied = !SPTEssentialsPlugin.Settings.EnableSprintWhilePackingMagazines.Value;
+                if (_sprintConditionWasApplied) return true;
+            }
+            else if (_sprintConditionWasApplied)
+            {
+                _sprintConditionWasApplied = false;
+                return true;
+            }
+            __result = false;
             return false;
         }
-
-        _sprintConditionWasApplied = false;
-        return movementContext.SetPhysicalCondition(condition, false);
     }
 
-    private static void SetPackingSpeedLimit(
-        MovementContext movementContext,
-        float speed,
-        Player.ESpeedLimit limit)
+    private sealed class SetSpeedPatch : ModulePatch
     {
-        _speedLimitWasApplied = !SPTEssentialsPlugin.Settings.EnableSprintWhilePackingMagazines.Value;
-        if (_speedLimitWasApplied)
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovementContext), nameof(MovementContext.ChangeSpeedLimit),
+            new[] { typeof(float), typeof(Player.ESpeedLimit) });
+        [PatchPrefix]
+        private static bool Prefix()
         {
-            movementContext.ChangeSpeedLimit(speed, limit);
+            if (_packingCallDepth == 0) return true;
+            _speedLimitWasApplied = !SPTEssentialsPlugin.Settings.EnableSprintWhilePackingMagazines.Value;
+            return _speedLimitWasApplied;
         }
     }
 
-    private static void RemovePackingSpeedLimit(MovementContext movementContext, Player.ESpeedLimit limit)
-    {
-        if (_speedLimitWasApplied)
-        {
-            movementContext.RemoveStateSpeedLimit(limit);
-        }
-
-        _speedLimitWasApplied = false;
-    }
 }

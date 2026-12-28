@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <SPTInstallPath Condition="'$(SPTInstallPath)' == ''">S:\SPT-5</SPTInstallPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(SPTInstallPath)\SPT_Runtime\SPTarkov*.dll" />
+    <Reference Include="$(SPTInstallPath)\SPT_Runtime\0Harmony.dll" />
+    <Compile Include="../../SPTEssentials.Client/AttachmentMover/AttachmentSettings.cs" Link="AttachmentSettings.cs" />
+    <Compile Include="../../SPTEssentials.Server/AttachmentMover/AttachmentLayoutServer.cs" Link="AttachmentLayoutServer.cs" />
+    <Compile Include="../../SPTEssentials.Server/ModInfo.cs" Link="ModInfo.cs" />
+  </ItemGroup>
+</Project>

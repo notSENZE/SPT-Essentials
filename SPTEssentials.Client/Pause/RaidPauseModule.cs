@@ -1,7 +1,8 @@
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using Comfort.Common;
 using EFT;
@@ -13,18 +14,17 @@ namespace SPTEssentials.Client.Pause;
 
 internal sealed class RaidPauseModule : ClientModule
 {
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".pause");
 
     protected override string Name => "Raid Pause";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(GameTimerStartPatch));
-        Patch(_harmony, typeof(TimerPanelShowPatch));
-        Patch(_harmony, typeof(WorldTickPatch));
-        Patch(_harmony, typeof(OtherWorldTickPatch));
-        Patch(_harmony, typeof(EndByTimerPatch));
-        Patch(_harmony, typeof(MainTimerPanelPatch));
+        Patch(new GameTimerStartPatch());
+        Patch(new TimerPanelShowPatch());
+        Patch(new WorldTickPatch());
+        Patch(new OtherWorldTickPatch());
+        Patch(new EndByTimerPatch());
+        Patch(new MainTimerPanelPatch());
     }
 
     internal void Update()
@@ -69,60 +69,66 @@ internal sealed class RaidPauseModule : ClientModule
         RaidPauseController.Resume();
     }
 
-    [HarmonyPatch(typeof(GameTimer), nameof(GameTimer.Start))]
-    private static class GameTimerStartPatch
+    private sealed class GameTimerStartPatch : ModulePatch
     {
-        [HarmonyPostfix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(GameTimer), nameof(GameTimer.Start));
+
+        [PatchPostfix]
         private static void Postfix(GameTimer __instance)
         {
             RaidPauseController.RegisterTimer(__instance);
         }
     }
 
-    [HarmonyPatch(typeof(TimerPanel), nameof(TimerPanel.Show), typeof(DateTime), typeof(StringBuilder))]
-    private static class TimerPanelShowPatch
+    private sealed class TimerPanelShowPatch : ModulePatch
     {
-        [HarmonyPostfix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(TimerPanel), nameof(TimerPanel.Show), new[] { typeof(Il2CppSystem.DateTime), typeof(Il2CppSystem.Text.StringBuilder) });
+
+        [PatchPostfix]
         private static void Postfix(TimerPanel __instance)
         {
             RaidPauseController.RegisterTimerPanel(__instance);
         }
     }
 
-    [HarmonyPatch(typeof(GameWorld), nameof(GameWorld.DoWorldTick))]
-    private static class WorldTickPatch
+    private sealed class WorldTickPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(GameWorld), nameof(GameWorld.DoWorldTick));
+
+        [PatchPrefix]
         private static bool Prefix()
         {
             return !RaidPauseController.IsPaused;
         }
     }
 
-    [HarmonyPatch(typeof(GameWorld), nameof(GameWorld.DoOtherWorldTick))]
-    private static class OtherWorldTickPatch
+    private sealed class OtherWorldTickPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(GameWorld), nameof(GameWorld.SafePlayerOperation));
+
+        [PatchPrefix]
         private static bool Prefix()
         {
             return !RaidPauseController.IsPaused;
         }
     }
 
-    [HarmonyPatch(typeof(EndByTimerScenario), nameof(EndByTimerScenario.Update))]
-    private static class EndByTimerPatch
+    private sealed class EndByTimerPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EndByTimerScenario), nameof(EndByTimerScenario.Update));
+
+        [PatchPrefix]
         private static bool Prefix()
         {
             return !RaidPauseController.IsPaused;
         }
     }
 
-    [HarmonyPatch(typeof(MainTimerPanel), nameof(MainTimerPanel.UpdateTimer))]
-    private static class MainTimerPanelPatch
+    private sealed class MainTimerPanelPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MainTimerPanel), nameof(MainTimerPanel.UpdateTimer));
+
+        [PatchPrefix]
         private static bool Prefix(MainTimerPanel __instance)
         {
             if (!RaidPauseController.IsPaused)
@@ -144,8 +150,6 @@ internal static class RaidPauseController
 {
     private static readonly HashSet<GameTimer> Timers = new HashSet<GameTimer>();
     private static readonly HashSet<TimerPanel> TimerPanels = new HashSet<TimerPanel>();
-    private static readonly FieldInfo TimerPanelDateTimeField =
-        AccessTools.Field(typeof(TimerPanel), "_dateTime");
 
     private static DateTime _pausedAt;
     private static float _previousTimeScale = 1f;
@@ -270,17 +274,17 @@ internal static class RaidPauseController
         Timers.RemoveWhere(timer => timer == null);
         foreach (var timer in Timers)
         {
-            if (timer._startDateTime.HasValue)
+            if (timer._start != null && timer._start.HasValue)
             {
-                timer._startDateTime = timer._startDateTime.Value.Add(duration);
+                timer._start = new Il2CppSystem.Nullable<Il2CppSystem.DateTime>(timer._start.Value.AddTicks(duration.Ticks));
             }
-            if (timer._escapeDateTime.HasValue)
+            if (timer._escape != null && timer._escape.HasValue)
             {
-                timer._escapeDateTime = timer._escapeDateTime.Value.Add(duration);
+                timer._escape = new Il2CppSystem.Nullable<Il2CppSystem.DateTime>(timer._escape.Value.AddTicks(duration.Ticks));
             }
-            if (timer.nullable_2.HasValue)
+            if (timer._stop != null && timer._stop.HasValue)
             {
-                timer.nullable_2 = timer.nullable_2.Value.Add(duration);
+                timer._stop = new Il2CppSystem.Nullable<Il2CppSystem.DateTime>(timer._stop.Value.AddTicks(duration.Ticks));
             }
         }
     }
@@ -288,17 +292,12 @@ internal static class RaidPauseController
     private static void ShiftTimerPanels(TimeSpan duration)
     {
         TimerPanels.RemoveWhere(timerPanel => timerPanel == null);
-        if (TimerPanelDateTimeField == null)
-        {
-            return;
-        }
 
         foreach (var timerPanel in TimerPanels)
         {
             try
             {
-                var endTime = (DateTime)TimerPanelDateTimeField.GetValue(timerPanel);
-                TimerPanelDateTimeField.SetValue(timerPanel, endTime.Add(duration));
+                timerPanel._dateTime = timerPanel._dateTime.AddTicks(duration.Ticks);
             }
             catch (Exception exception)
             {

@@ -1,12 +1,15 @@
-using System.Collections.Generic;
+﻿using System;
 using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using Comfort.Common;
 using Diz.LanguageExtensions;
 using EFT;
 using EFT.InventoryLogic;
+using EFT.UI;
+using EFT.UI.DragAndDrop;
+using SlotLockState = Il2CppSystem.Collections.Generic.KeyValuePair<EFT.UI.DragAndDrop.EModLockedState, EFT.UI.DragAndDrop.ModSlotView.TooltipData>;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 
 namespace SPTEssentials.Client.RaidModdable;
 
@@ -14,154 +17,147 @@ internal sealed class RaidModdableModule : ClientModule
 {
     private const string MultitoolTemplateId = "544fb5454bdc2df8738b456a";
     private const string HandguardParentId = "55818a104bdc2db9688b4569";
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".raidmoddable");
-
+    private const string PistolGripParentId = "55818a684bdc2ddd698b456d";
+    private const string ChargingHandleParentId = "55818a6f4bdc2db9688b456b";
     protected override string Name => "Raid Moddable";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(RaidModdablePatch));
-        Patch(_harmony, typeof(CanBeMovedPatch));
-        Patch(_harmony, typeof(MovePathCheckPatch));
-        Patch(_harmony, typeof(CompoundApplyPatch));
+        Patch(new CanBeMovedPatch());
+        Patch(new MovePathCheckPatch());
+        Patch(new CompoundApplyPatch());
+        Patch(new ModSlotLockPatch());
     }
 
-    private static bool CanUseMultitool(Mod mod)
+    private static bool CanUseMultitool(Mod mod) => CanModifyWithMultitool(mod) && HasMultitool();
+
+    private static bool CanModifyWithMultitool(Mod mod)
     {
-        if (!SPTEssentialsPlugin.Settings.EnableRaidModdable.Value
-            || mod == null
-            || !CanModifyWithMultitool(mod)
+        if (mod == null) return false;
+        var parent = mod.Template?.ParentId?.ToString();
+        return mod.ToolModdable
+            || string.Equals(parent, HandguardParentId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(parent, PistolGripParentId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(parent, ChargingHandleParentId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool HasMultitool()
+    {
+        if (!SPTEssentialsPlugin.Settings.EnableRaidModdable.Value || !InGameStatus.InRaid
             || !Singleton<GameWorld>.Instantiated)
         {
             return false;
         }
-
         var player = Singleton<GameWorld>.Instance?.MainPlayer;
-        return player != null
-            && player.IsYourPlayer
-            && player.Inventory?.AllRealPlayerItems != null
-            && player.Inventory.AllRealPlayerItems.Any(
-                item => item != null && item.StringTemplateId == MultitoolTemplateId);
+        return player != null && player.IsYourPlayer && player.Inventory?.AllRealPlayerItems != null
+            && player.Inventory.AllRealPlayerItems.Any(item => item != null && item.StringTemplateId == MultitoolTemplateId);
     }
 
-    private static bool CanModifyWithMultitool(Mod mod)
+    private static TemplateState AllowForOperation(Mod mod)
     {
-        return mod.ToolModdable
-            || string.Equals(
-                mod.Template?.ParentId?.ToString(),
-                HandguardParentId,
-                System.StringComparison.OrdinalIgnoreCase);
+        if (!CanUseMultitool(mod)) return null;
+        var state = new TemplateState { Template = mod.Template, RaidModdable = mod.Template.RaidModdable };
+        state.Template.RaidModdable = true;
+        return state;
     }
 
-    private static bool IsVitalPartWithoutMultitool(
-        IEnumerable<Slot> vitalParts,
-        Slot slot,
-        Item item)
+    private sealed class TemplateState
     {
-        return vitalParts.Contains(slot)
-            && (!(item is Mod mod) || !CanUseMultitool(mod));
+        internal ModTemplate Template;
+        internal bool RaidModdable;
+        internal void Restore() => Template.RaidModdable = RaidModdable;
     }
 
-    [HarmonyPatch(typeof(Mod), nameof(Mod.RaidModdable), MethodType.Getter)]
-    private static class RaidModdablePatch
+    private sealed class CanBeMovedPatch : ModulePatch
     {
-        [HarmonyPostfix]
-        private static void Postfix(Mod __instance, ref bool __result)
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Mod), nameof(Mod.CanBeMoved));
+
+        [PatchPrefix]
+        private static void Prefix(Mod __instance, out TemplateState __state) => __state = AllowForOperation(__instance);
+
+        [PatchPostfix]
+        private static void Postfix(TemplateState __state, ref Option<bool> __result)
         {
-            if (!__result && CanUseMultitool(__instance))
-            {
-                __result = true;
-            }
-        }
-    }
-
-    [HarmonyPatch(typeof(Mod), nameof(Mod.CanBeMoved))]
-    private static class CanBeMovedPatch
-    {
-        [HarmonyPostfix]
-        private static void Postfix(Mod __instance, ref Option<bool> __result)
-        {
-            if (CanUseMultitool(__instance)
-                && __result.Failed
-                && __result.Error is CannotModifyVitalInRaidError)
-            {
-                __result = true;
-            }
-        }
-    }
-
-    [HarmonyPatch]
-    private static class MovePathCheckPatch
-    {
-        private static MethodBase TargetMethod()
-        {
-            return AccessTools.Method(
-                typeof(ItemManipulator),
-                nameof(ItemManipulator.MovePathCheck),
-                new[] { typeof(Item), typeof(ItemAddress), typeof(ItemController) });
+            if (__state != null && __result.Failed && __result.Error is CannotModifyVitalInRaidError) __result = true;
         }
 
-        [HarmonyPostfix]
+        [PatchFinalizer]
+        private static void Finalizer(TemplateState __state) => __state?.Restore();
+    }
+
+    private sealed class MovePathCheckPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemManipulator), nameof(ItemManipulator.MovePathCheck),
+            new[] { typeof(Item), typeof(ItemAddress), typeof(ItemController) });
+
+        [PatchPrefix]
+        private static void Prefix(Item __0, out TemplateState __state) => __state = AllowForOperation(__0 as Mod);
+
+        [PatchPostfix]
         private static void Postfix(Item __0, ref Option<None> __result)
         {
-            if (__0 is Mod mod
-                && CanUseMultitool(mod)
-                && __result.Failed
-                && __result.Error is CannotModifyVitalInRaidError)
-            {
-                __result = None._;
-            }
+            if (__0 is Mod mod && CanUseMultitool(mod) && __result.Failed && __result.Error is CannotModifyVitalInRaidError) __result = None._;
         }
+
+        [PatchFinalizer]
+        private static void Finalizer(TemplateState __state) => __state?.Restore();
     }
 
-    [HarmonyPatch]
-    private static class CompoundApplyPatch
+    private sealed class CompoundApplyPatch : ModulePatch
     {
-        private static MethodBase TargetMethod()
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(CompoundItem), nameof(CompoundItem.Apply),
+            new[] { typeof(ItemController), typeof(Item), typeof(int), typeof(bool) });
+
+        [PatchPrefix]
+        private static void Prefix(Item item, out TemplateState __state) => __state = AllowForOperation(item as Mod);
+
+        [PatchPostfix]
+        private static void Postfix(CompoundItem __instance, ItemController itemController, Item item, bool simulate,
+            TemplateState __state, ref OperationResult __result)
         {
-            return AccessTools.Method(
-                typeof(CompoundItem),
-                nameof(CompoundItem.Apply),
-                new[] { typeof(ItemController), typeof(Item), typeof(int), typeof(bool) });
+            if (__state == null || __result.Succeeded || __result.Error is not NotModdableWithoutMultitoolError) return;
+            foreach (var slot in __instance.AllSlots)
+            {
+                if (!slot.Required || !slot.CanAccept(item)) continue;
+                var move = ItemManipulator.Move(item, slot.CreateItemAddress(), itemController, simulate);
+                if (move.Succeeded)
+                {
+                    __result = move;
+                    return;
+                }
+            }
         }
 
-        [HarmonyTranspiler]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        [PatchFinalizer]
+        private static void Finalizer(TemplateState __state) => __state?.Restore();
+    }
+
+    private sealed class ModSlotLockPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemSpecificationPanel),
+            nameof(ItemSpecificationPanel.GetModLockedState), new[] { typeof(Slot) });
+
+        [PatchPostfix]
+        private static void Postfix(ItemSpecificationPanel __instance, Slot slot, ref SlotLockState __result)
         {
-            var replacement = AccessTools.Method(
-                typeof(RaidModdableModule),
-                nameof(IsVitalPartWithoutMultitool));
-            var replacementCount = 0;
-
-            foreach (var instruction in instructions)
+            if (__result.Key != EModLockedState.RaidLock || slot == null || slot.Locked || !HasMultitool()) return;
+            if (slot.ContainedItem is Mod mod)
             {
-                if (instruction.operand is MethodInfo method
-                    && method.DeclaringType == typeof(Enumerable)
-                    && method.Name == nameof(Enumerable.Contains)
-                    && method.IsGenericMethod
-                    && method.GetGenericArguments().Length == 1
-                    && method.GetGenericArguments()[0] == typeof(Slot))
-                {
-                    var loadItem = new CodeInstruction(OpCodes.Ldarg_2);
-                    loadItem.labels.AddRange(instruction.labels);
-                    loadItem.blocks.AddRange(instruction.blocks);
-                    instruction.labels.Clear();
-                    instruction.blocks.Clear();
-
-                    yield return loadItem;
-                    instruction.opcode = OpCodes.Call;
-                    instruction.operand = replacement;
-                    replacementCount++;
-                }
-
-                yield return instruction;
+                if (!CanModifyWithMultitool(mod)) return;
             }
-
-            if (replacementCount != 1)
+            else if (slot.ContainedItem != null || !(slot.ParentItem is Weapon || slot.ParentItem is Mod)
+                || !slot.ID.StartsWith("mod_", StringComparison.Ordinal))
             {
-                SPTEssentialsPlugin.Log.LogWarning(
-                    $"Raid Moddable expected one vital-slot check but found {replacementCount}.");
+                return;
             }
+            if (__instance.IsChamberLocked(slot)) return;
+
+            __result = new SlotLockState(EModLockedState.Unlocked, new ModSlotView.TooltipData
+            {
+                ItemName = __result.Value?.ItemName ?? string.Empty,
+                Error = string.Empty
+            });
         }
     }
+
 }

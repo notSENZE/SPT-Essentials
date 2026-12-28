@@ -21,7 +21,7 @@ void Check(bool condition, string name)
     Console.WriteLine("PASS: " + name);
 }
 
-InteractionContextHelper.CG_GetAvailableActions7 Setup()
+InteractionContextHelper.__c__DisplayClass3_0 Setup()
 {
     if (GameWorld.Subscribers != 0) throw new Exception("Leaked disposal subscription.");
     SPTEssentialsPlugin.Settings.EnableKeepTripwireKit.Value = true;
@@ -32,7 +32,7 @@ InteractionContextHelper.CG_GetAvailableActions7 Setup()
     var player = new LocalPlayer();
     player.InventoryController.Inventory.Equipment.Grids.Add(new Grid());
     Singleton<GameWorld>.Instance = new GameWorld { MainPlayer = player };
-    return new InteractionContextHelper.CG_GetAvailableActions7
+    return new InteractionContextHelper.__c__DisplayClass3_0
     {
         owner = new GamePlayerOwner { Player = player },
         tripwire = new TripwireSynchronizableObject(),
@@ -40,14 +40,14 @@ InteractionContextHelper.CG_GetAvailableActions7 Setup()
     };
 }
 
-object Before(InteractionContextHelper.CG_GetAvailableActions7 action, bool success = true)
+object Before(InteractionContextHelper.__c__DisplayClass3_0 action, bool success = true)
 {
     var args = new object[] { action, success, null };
     prefix.Invoke(null, args);
     return args[2];
 }
 
-void Complete(InteractionContextHelper.CG_GetAvailableActions7 action, ETripwireState state = ETripwireState.Inert)
+void Complete(InteractionContextHelper.__c__DisplayClass3_0 action, ETripwireState state = ETripwireState.Inert)
 {
     var context = Before(action);
     action.tripwire.TripwireState = state;

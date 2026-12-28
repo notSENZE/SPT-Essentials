@@ -1,8 +1,9 @@
+﻿using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using EFT.InventoryLogic;
 using EFT.UI.DragAndDrop;
 using HarmonyLib;
@@ -14,24 +15,22 @@ namespace SPTEssentials.Client.SpecialSlots;
 internal sealed class ExtraSpecialSlotsLayoutModule : ClientModule
 {
     private const int ColumnCount = 3;
+    private const string CameraSpaceName = "SPTEssentials.CameraSpace";
     private static readonly HashSet<int> PendingPanels = new HashSet<int>();
-    private static readonly FieldInfo SpecialSlotPanel = AccessTools.Field(
-        typeof(SearchableSlotView),
-        "_specSlotsPanel");
 
-    private readonly Harmony _harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".specialslots");
 
     protected override string Name => "Expanded Special Slots";
 
     protected override void Enable()
     {
-        Patch(_harmony, typeof(CreateSlotsPatch));
+        Patch(new CreateSlotsPatch());
     }
 
-    [HarmonyPatch(typeof(SearchableSlotView), "CreateSlots", typeof(Item))]
-    private static class CreateSlotsPatch
+    private sealed class CreateSlotsPatch : ModulePatch
     {
-        [HarmonyPostfix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(SearchableSlotView), "CreateSlots", new[] { typeof(Item) });
+
+        [PatchPostfix]
         private static void Postfix(SearchableSlotView __instance, Item item)
         {
             if (!SPTEssentialsPlugin.Settings.EnableExpandedSpecialSlots.Value
@@ -42,7 +41,7 @@ internal sealed class ExtraSpecialSlotsLayoutModule : ClientModule
                 return;
             }
 
-            var panel = SpecialSlotPanel?.GetValue(__instance) as RectTransform;
+            var panel = __instance._specSlotsPanel?.TryCast<RectTransform>();
             if (panel != null)
             {
                 QueueGridLayout(panel);
@@ -59,7 +58,7 @@ internal sealed class ExtraSpecialSlotsLayoutModule : ClientModule
             return;
         }
 
-        var plugin = SPTEssentialsPlugin.Instance;
+        var plugin = SPTEssentialsPlugin.Instance?.Behaviour;
         if (plugin == null)
         {
             return;
@@ -117,6 +116,28 @@ internal sealed class ExtraSpecialSlotsLayoutModule : ClientModule
 
     private static void ConfigureGrid(RectTransform panel, GridLayoutGroup grid)
     {
+        var cameraSpace = panel.Find(CameraSpaceName);
+        if (cameraSpace == null)
+        {
+            cameraSpace = new GameObject(CameraSpaceName).AddComponent<RectTransform>();
+            cameraSpace.SetParent(panel, false);
+        }
+        cameraSpace.SetAsLastSibling();
+        foreach (var slotView in panel.GetComponentsInChildren<SlotView>(true))
+        {
+            if (slotView.Slot?.ID != "SpecialSlot3") continue;
+            var thirdSlot = slotView.transform;
+            while (thirdSlot.parent != null && thirdSlot.parent != panel)
+            {
+                thirdSlot = thirdSlot.parent;
+            }
+            if (thirdSlot.parent == panel)
+            {
+                cameraSpace.SetSiblingIndex(thirdSlot.GetSiblingIndex() + 1);
+            }
+            break;
+        }
+
         var cell = ItemViewFactory.GetCellPixelSize(new IntVec2(1, 1));
         grid.cellSize = new Vector2(cell.X, cell.Y);
         grid.startCorner = GridLayoutGroup.Corner.UpperLeft;

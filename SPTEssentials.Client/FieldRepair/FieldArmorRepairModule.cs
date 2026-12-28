@@ -1,7 +1,9 @@
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Comfort.Common;
 using EFT;
@@ -20,11 +22,7 @@ internal sealed class FieldArmorRepairModule : ClientModule
 
     private const float ResourceEpsilon = 0.001f;
 
-    private static readonly FieldInfo ItemControllerField = AccessTools.Field(
-        typeof(ItemUiContext),
-        "_itemController");
 
-    private static readonly Harmony Harmony = new Harmony(SPTEssentialsPlugin.PluginGuid + ".fieldrepair");
 
     private static InstantRepairContext _activeRepair;
     private static bool _repairControllerPatched;
@@ -33,8 +31,8 @@ internal sealed class FieldArmorRepairModule : ClientModule
 
     protected override void Enable()
     {
-        Patch(Harmony, typeof(RepairButtonPatch));
-        Patch(Harmony, typeof(OpenRepairWindowPatch));
+        Patch(new RepairButtonPatch());
+        Patch(new OpenRepairWindowPatch());
     }
 
     private static bool EnsureRepairControllerPatch()
@@ -46,7 +44,7 @@ internal sealed class FieldArmorRepairModule : ClientModule
 
         try
         {
-            Patch(Harmony, typeof(RepairItemsByKitPatch));
+            Patch(new RepairItemsByKitPatch());
             _repairControllerPatched = true;
             SPTEssentialsPlugin.Log.LogInfo("FARK raid repair handler activated.");
             return true;
@@ -148,7 +146,7 @@ internal sealed class FieldArmorRepairModule : ClientModule
 
         try
         {
-            var result = await strategy.RepairItem(repairAmount, repairKit);
+            var result = await strategy.RepairItem(repairAmount, repairKit).AsManaged();
             if (result == null || result.Failed)
             {
                 ShowNotification(result?.Error ?? "FARK repair failed.", ENotificationIconType.Alert);
@@ -208,10 +206,11 @@ internal sealed class FieldArmorRepairModule : ClientModule
             null);
     }
 
-    [HarmonyPatch(typeof(ItemContextInteractionsSwitcher), nameof(ItemContextInteractionsSwitcher.IsActive), typeof(EItemInfoButton))]
-    private static class RepairButtonPatch
+    private sealed class RepairButtonPatch : ModulePatch
     {
-        [HarmonyPostfix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemContextInteractionsSwitcher), nameof(ItemContextInteractionsSwitcher.IsActive), new[] { typeof(EItemInfoButton) });
+
+        [PatchPostfix]
         private static void Postfix(
             ItemContextInteractionsSwitcher __instance,
             EItemInfoButton button,
@@ -224,10 +223,11 @@ internal sealed class FieldArmorRepairModule : ClientModule
         }
     }
 
-    [HarmonyPatch(typeof(ItemUiContext), nameof(ItemUiContext.OpenRepairWindow))]
-    private static class OpenRepairWindowPatch
+    private sealed class OpenRepairWindowPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemUiContext), nameof(ItemUiContext.OpenRepairWindow));
+
+        [PatchPrefix]
         private static bool Prefix(
             ItemUiContext __instance,
             RepairController repairController,
@@ -253,7 +253,7 @@ internal sealed class FieldArmorRepairModule : ClientModule
                 return false;
             }
 
-            var itemController = ItemControllerField?.GetValue(__instance) as ItemController;
+            var itemController = __instance._itemController;
             if (repairController == null || itemController == null || itemContext.Item == null)
             {
                 ShowNotification("FARK repair is unavailable in this context.", ENotificationIconType.Alert);
@@ -269,19 +269,20 @@ internal sealed class FieldArmorRepairModule : ClientModule
         }
     }
 
-    [HarmonyPatch(typeof(RepairController), nameof(RepairController.RepairItemsByRepairKit))]
-    private static class RepairItemsByKitPatch
+    private sealed class RepairItemsByKitPatch : ModulePatch
     {
-        [HarmonyPrefix]
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(RepairController), nameof(RepairController.RepairItemsByRepairKit));
+
+        [PatchPrefix]
         private static bool Prefix(
             RepairController __instance,
-            EFT.RepairItem[] repairKitsInfo,
+            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.RepairItem> repairKitsInfo,
             string targetItem,
-            ref Task<IResult> __result)
+            ref Il2CppSystem.Threading.Tasks.Task<IResult> __result)
         {
             var context = _activeRepair;
             if (context == null
-                || !ReferenceEquals(context.RepairController, __instance)
+                || context.RepairController.Pointer != __instance.Pointer
                 || !IsRaidActive())
             {
                 return true;
@@ -290,14 +291,14 @@ internal sealed class FieldArmorRepairModule : ClientModule
             var pointsUsed = repairKitsInfo?.Sum(info => info.Count) ?? 0f;
             if (pointsUsed <= ResourceEpsilon)
             {
-                __result = Task.FromResult<IResult>(new SuccessfulResult());
+                __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(new SuccessfulResult());
                 return false;
             }
 
             if (!context.Items.TryGetValue(targetItem, out var item))
             {
                 context.ApplyRemainingResource();
-                __result = Task.FromResult<IResult>(new FailedResult("Repair target is not part of the active FARK operation.", 0));
+                __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(new FailedResult("Repair target is not part of the active FARK operation.", 0));
                 return false;
             }
 
@@ -306,7 +307,7 @@ internal sealed class FieldArmorRepairModule : ClientModule
             if (repairable == null || pointsPerDurability <= 0d || double.IsNaN(pointsPerDurability))
             {
                 context.ApplyRemainingResource();
-                __result = Task.FromResult<IResult>(new FailedResult("FARK could not calculate the repair.", 0));
+                __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(new FailedResult("FARK could not calculate the repair.", 0));
                 return false;
             }
 
@@ -328,7 +329,7 @@ internal sealed class FieldArmorRepairModule : ClientModule
             context.ApplyRemainingResource();
             context.RestoredDurability += Math.Max(0f, newDurability - oldDurability);
 
-            __result = Task.FromResult<IResult>(new SuccessfulResult());
+            __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(new SuccessfulResult());
             return false;
         }
     }

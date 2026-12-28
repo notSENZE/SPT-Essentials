@@ -32,7 +32,6 @@ public sealed class ExtraSpecialSlotsService(
 
         if (!config.EnableExpandedSpecialSlots)
         {
-            logger.Info($"{ModInfo.LogPrefix} Expanded Special Slots is disabled.");
             return Task.CompletedTask;
         }
 
@@ -50,11 +49,6 @@ public sealed class ExtraSpecialSlotsService(
         {
             logger.Warning($"{ModInfo.LogPrefix} No compatible Pockets templates were found for Expanded Special Slots.");
         }
-        else
-        {
-            logger.Success($"{ModInfo.LogPrefix} Expanded Special Slots added {addedCount} missing slot(s) across {pocketCount} Pockets template(s).");
-        }
-
         return Task.CompletedTask;
     }
 

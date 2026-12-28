@@ -1,0 +1,9 @@
+﻿<Solution>
+  <Project Path="AttachmentMover/AttachmentMover.Tests.csproj" />
+  <Project Path="Breacher/Breacher.Tests.csproj" />
+  <Project Path="Tripwire/Tripwire.Tests.csproj" />
+  <Project Path="PatchDefinitions/PatchDefinitions.Tests.csproj" />
+  <Project Path="RaidModdable/RaidModdable.Tests.csproj" />
+  <Project Path="AttachmentServer/AttachmentServer.Tests.csproj" />
+  <Project Path="AttachmentIcons/AttachmentIcons.Tests.csproj" />
+</Solution>

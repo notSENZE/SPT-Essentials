@@ -6,7 +6,6 @@ using SPTarkov.Server.Core.Helpers.Profile;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Match;
-using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace SPTEssentials.Server.AirFilter;
 
@@ -90,45 +89,11 @@ internal static class EndRaidPatch
 [HarmonyPatch]
 internal static class AirFilterConsumptionPatch
 {
-    private static readonly FieldInfo HideoutTableField = AccessTools.Field(
-        typeof(HideoutHelper),
-        "<hideoutTable>P");
-
-    private static MethodBase TargetMethod()
-    {
-        return AccessTools.Method(typeof(HideoutHelper), "UpdateAirFilters");
-    }
+    private static MethodBase TargetMethod() => AccessTools.Method(typeof(HideoutHelper), "UpdateAirFilters");
 
     [HarmonyPrefix]
-    private static void Prefix(HideoutHelper __instance, PmcData pmcData, out RateState __state)
+    private static bool Prefix(PmcData pmcData)
     {
-        __state = default;
-        if (pmcData is null || RaidActivity.IsPmcRaid(pmcData))
-        {
-            return;
-        }
-
-        if (HideoutTableField.GetValue(__instance) is not HideoutTable hideoutTable
-            || hideoutTable.Settings is null)
-        {
-            return;
-        }
-
-        __state = new RateState(true, hideoutTable, hideoutTable.Settings.AirFilterUnitFlowRate);
-        hideoutTable.Settings.AirFilterUnitFlowRate = 0;
+        return pmcData is null || RaidActivity.IsPmcRaid(pmcData);
     }
-
-    [HarmonyPostfix]
-    private static void Postfix(RateState __state)
-    {
-        if (__state.Applied)
-        {
-            __state.Table.Settings.AirFilterUnitFlowRate = __state.OriginalRate;
-        }
-    }
-
-    internal readonly record struct RateState(
-        bool Applied,
-        HideoutTable Table,
-        double? OriginalRate);
 }

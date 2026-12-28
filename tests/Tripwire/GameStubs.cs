@@ -27,7 +27,12 @@ namespace EFT
     using EFT.SynchronizableObjects;
     using UnityEngine;
 
-    public class Player
+    public class NativeObject
+    {
+        private static int _next;
+        public IntPtr Pointer { get; } = (IntPtr)System.Threading.Interlocked.Increment(ref _next);
+    }
+    public class Player : NativeObject
     {
         public InventoryController InventoryController = new InventoryController();
         public HealthController HealthController = new HealthController();
@@ -36,7 +41,7 @@ namespace EFT
     public class LocalPlayer : Player { }
     public class HealthController { public bool IsAlive = true; }
     public class GamePlayerOwner { public Player Player; }
-    public class GameWorld
+    public class GameWorld : NativeObject
     {
         public static event Action OnDispose;
         public static int Subscribers => OnDispose?.GetInvocationList().Length ?? 0;
@@ -65,12 +70,12 @@ namespace EFT
     }
     public static class InteractionContextHelper
     {
-        public class CG_GetAvailableActions7
+        public class __c__DisplayClass3_0
         {
             public GamePlayerOwner owner;
             public TripwireSynchronizableObject tripwire;
             public bool hasMultiTool;
-            public void method_1(bool success) { }
+            public void _GetAvailableActions_b__2(bool success) { }
         }
     }
 }
@@ -183,7 +188,7 @@ namespace SPTEssentials.Client
     {
         protected abstract string Name { get; }
         protected abstract void Enable();
-        protected static void Patch(HarmonyLib.Harmony harmony, Type type) { }
+        protected static void Patch(SPTushonka.Reflection.Patching.ModulePatch patch) { }
     }
     internal static class SPTEssentialsPlugin
     {
@@ -200,4 +205,15 @@ namespace SPTEssentials.Client
         internal void LogError(string message) => Errors.Add(message);
         internal void LogInfo(string message) => Infos.Add(message);
     }
+}
+
+namespace SPTushonka.Reflection.Patching
+{
+    public abstract class ModulePatch { protected abstract System.Reflection.MethodBase GetTargetMethod(); }
+    public class PatchPrefixAttribute : Attribute { }
+    public class PatchPostfixAttribute : Attribute { }
+}
+namespace SPTushonka.Reflection.Il2Cpp
+{
+    public static class TestTaskExtensions { public static Task AsManaged(this Task task) => task; }
 }

@@ -30,7 +30,6 @@ public sealed class FieldArmorRepairKitService(
 
         if (!config.EnableFieldRepair)
         {
-            logger.Info($"{ModInfo.LogPrefix} Field Repair is disabled.");
             return Task.CompletedTask;
         }
 
@@ -88,7 +87,6 @@ public sealed class FieldArmorRepairKitService(
         }
 
         AddToSpecialSlotFilters();
-        logger.Success($"{ModInfo.LogPrefix} Field Armor Repair Kit registered with 300 repair points at 245,000 roubles.");
         return Task.CompletedTask;
     }
 

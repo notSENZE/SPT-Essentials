@@ -24,7 +24,6 @@ public sealed class RaidLongPainReliefService(
 
         if (!config.EnableRaidLongPainRelief)
         {
-            logger.Info($"{ModInfo.LogPrefix} Raid-Long Pain Relief is disabled.");
             return Task.CompletedTask;
         }
 
@@ -32,11 +31,7 @@ public sealed class RaidLongPainReliefService(
         updatedItems += SetPainReliefDuration(IbuprofenId) ? 1 : 0;
         updatedItems += SetPainReliefDuration(MorphineId) ? 1 : 0;
 
-        if (updatedItems == 2)
-        {
-            logger.Success($"{ModInfo.LogPrefix} Ibuprofen and Morphine now provide raid-long pain relief.");
-        }
-        else
+        if (updatedItems != 2)
         {
             logger.Warning(
                 $"{ModInfo.LogPrefix} Raid-Long Pain Relief updated {updatedItems} of 2 expected item templates.");

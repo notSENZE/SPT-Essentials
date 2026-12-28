@@ -30,7 +30,6 @@ public sealed class CompatibilityService(
         var folder = GetConfigFolder();
         if (!Directory.Exists(folder))
         {
-            logger.Info($"{ModInfo.LogPrefix} Compatibility skipped because config/compat was not found.");
             return;
         }
 
@@ -42,7 +41,6 @@ public sealed class CompatibilityService(
 
         if (files.Length == 0)
         {
-            logger.Info($"{ModInfo.LogPrefix} Compatibility skipped because no JSONC files were found.");
             return;
         }
 
@@ -53,11 +51,6 @@ public sealed class CompatibilityService(
             await ApplyFileAsync(file, report, cancellationToken);
         }
 
-        logger.Success(
-            $"{ModInfo.LogPrefix} Compatibility processed {report.Rules} rule(s) from {report.Files} file(s). "
-            + $"Invalid={report.InvalidRules}, MissingTargets={report.MissingTargets}, "
-            + $"MissingAllowedTemplates={report.MissingAllowedTemplates}, FiltersTouched={report.FiltersTouched}, "
-            + $"Added={report.EntriesAdded}, Replaced={report.EntriesReplaced}.");
     }
 
     private async Task ApplyFileAsync(
@@ -128,7 +121,7 @@ public sealed class CompatibilityService(
 
             var expandedRule = new CompatibilityRule
             {
-                TargetTpl = input.TargetTpl,
+                TargetTpls = input.TargetTpls,
                 AllowedTpls = slotRule.AllowedTpls,
                 SlotNames = slotRule.SlotNames,
                 Replace = input.Replace
@@ -154,36 +147,64 @@ public sealed class CompatibilityService(
         }
 
         report.Rules++;
-        CountMissingAllowedTemplates(rule, report);
+        rule = ExpandAllowedTemplates(rule, report);
 
-        if (IsSpecialSlotTarget(rule.TargetTpl))
+        foreach (var targetTpl in rule.TargetTpls)
         {
-            ApplySpecialSlotRule(rule, report);
-            return;
-        }
+            if (IsSpecialSlotTarget(targetTpl))
+            {
+                ApplySpecialSlotRule(rule, report);
+                continue;
+            }
 
-        ApplyItemRule(rule, report);
+            ApplyItemRule(targetTpl, rule, report);
+        }
     }
 
-    private void ApplyItemRule(CompatibilityRule rule, CompatibilityReport report)
+    private void ApplyItemRule(
+        string targetTpl,
+        CompatibilityRule rule,
+        CompatibilityReport report)
     {
-        if (!templates.Items.TryGetValue(new MongoId(rule.TargetTpl), out var item)
-            || item.Properties is null)
+        if (!templates.Items.TryGetValue(new MongoId(targetTpl), out var target))
         {
             report.MissingTargets++;
-            logger.Warning($"{ModInfo.LogPrefix} Compatibility target '{rule.TargetTpl}' was not found.");
+            logger.Warning($"{ModInfo.LogPrefix} Compatibility target '{targetTpl}' was not found.");
             return;
         }
 
         var touchedBefore = report.FiltersTouched;
-        PatchGrids(item.Properties, rule, report);
-        PatchSlots(item.Properties, rule, report);
+        if (IsCategory(target))
+        {
+            foreach (var item in GetDescendantItems(target.Id))
+            {
+                PatchItem(item, rule, report);
+            }
+        }
+        else
+        {
+            PatchItem(target, rule, report);
+        }
 
         if (report.FiltersTouched == touchedBefore)
         {
             logger.Warning(
-                $"{ModInfo.LogPrefix} Compatibility target '{rule.TargetTpl}' had no matching filters.");
+                $"{ModInfo.LogPrefix} Compatibility target '{targetTpl}' had no matching filters.");
         }
+    }
+
+    private static void PatchItem(
+        TemplateItem item,
+        CompatibilityRule rule,
+        CompatibilityReport report)
+    {
+        if (item.Properties is null)
+        {
+            return;
+        }
+
+        PatchGrids(item.Properties, rule, report);
+        PatchSlots(item.Properties, rule, report);
     }
 
     private void ApplySpecialSlotRule(CompatibilityRule rule, CompatibilityReport report)
@@ -365,18 +386,87 @@ public sealed class CompatibilityService(
         }
     }
 
-    private void CountMissingAllowedTemplates(
+    private CompatibilityRule ExpandAllowedTemplates(
         CompatibilityRule rule,
         CompatibilityReport report)
     {
+        var expandedTpls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var tpl in rule.AllowedTpls)
         {
-            if (!templates.Items.ContainsKey(new MongoId(tpl)))
+            if (!templates.Items.TryGetValue(new MongoId(tpl), out var template))
             {
                 report.MissingAllowedTemplates++;
                 logger.Warning($"{ModInfo.LogPrefix} Compatibility allowed template '{tpl}' was not found.");
+                expandedTpls.Add(tpl);
+                continue;
+            }
+
+            if (!IsCategory(template))
+            {
+                expandedTpls.Add(tpl);
+                continue;
+            }
+
+            var descendants = GetDescendantItems(template.Id).ToList();
+            if (descendants.Count == 0)
+            {
+                logger.Warning(
+                    $"{ModInfo.LogPrefix} Compatibility category '{tpl}' contains no item templates.");
+                expandedTpls.Add(tpl);
+                continue;
+            }
+
+            foreach (var item in descendants)
+            {
+                expandedTpls.Add(item.Id.ToString());
             }
         }
+
+        return new CompatibilityRule
+        {
+            TargetTpls = rule.TargetTpls,
+            AllowedTpls = expandedTpls.ToList(),
+            GridIndexes = rule.GridIndexes,
+            SlotNames = rule.SlotNames,
+            Replace = rule.Replace
+        };
+    }
+
+    private IEnumerable<TemplateItem> GetDescendantItems(MongoId categoryId)
+    {
+        foreach (var item in templates.Items.Values)
+        {
+            if (IsCategory(item) || !IsDescendantOf(item, categoryId))
+            {
+                continue;
+            }
+
+            yield return item;
+        }
+    }
+
+    private bool IsDescendantOf(TemplateItem item, MongoId categoryId)
+    {
+        var parentId = item.Parent;
+        var visited = new HashSet<MongoId>();
+
+        while (visited.Add(parentId))
+        {
+            if (parentId == categoryId)
+            {
+                return true;
+            }
+
+            if (!templates.Items.TryGetValue(parentId, out var parent))
+            {
+                return false;
+            }
+
+            parentId = parent.Parent;
+        }
+
+        return false;
     }
 
     private static bool TryNormalizeRule(
@@ -393,10 +483,21 @@ public sealed class CompatibilityService(
             return false;
         }
 
-        var target = input.TargetTpl?.Trim() ?? string.Empty;
-        if (!IsSpecialSlotTarget(target) && !IsTemplateId(target))
+        var targets = (input.TargetTpls ?? [])
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (targets.Count == 0)
         {
-            reason = "TARGET-TPL must be a 24-character template ID or a Special Slot token.";
+            reason = "TARGET-TPL has no entries.";
+            return false;
+        }
+
+        if (targets.Any(value => !IsSpecialSlotTarget(value) && !IsTemplateId(value)))
+        {
+            reason = "TARGET-TPL must contain 24-character template IDs or Special Slot tokens.";
             return false;
         }
 
@@ -425,7 +526,7 @@ public sealed class CompatibilityService(
             return false;
         }
 
-        if (IsSpecialSlotTarget(target)
+        if (targets.Any(IsSpecialSlotTarget)
             && gridIndexes?.Any(index => index is < 1 or > 6) == true)
         {
             reason = "Special Slot indexes must be between 1 and 6.";
@@ -440,7 +541,7 @@ public sealed class CompatibilityService(
 
         rule = new CompatibilityRule
         {
-            TargetTpl = target,
+            TargetTpls = targets,
             AllowedTpls = allowed,
             GridIndexes = gridIndexes,
             SlotNames = slotNames is { Count: > 0 } ? slotNames : null,
@@ -471,6 +572,11 @@ public sealed class CompatibilityService(
     {
         return string.Equals(item.Properties?.Name, "Pockets", StringComparison.OrdinalIgnoreCase)
             && item.Properties?.Slots is not null;
+    }
+
+    private static bool IsCategory(TemplateItem item)
+    {
+        return string.Equals(item.Type, "Node", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsConfigFile(string path)

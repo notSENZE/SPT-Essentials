@@ -1,13 +1,16 @@
+﻿using System;
 using BepInEx;
+using BepInEx.Unity.IL2CPP;
+using UnityEngine;
 using BepInEx.Logging;
 using SPTEssentials.Client.AirFilter;
+using SPTEssentials.Client.AttachmentMover;
 using SPTEssentials.Client.Breacher;
 using SPTEssentials.Client.CompactHud;
 using SPTEssentials.Client.FieldRepair;
 using SPTEssentials.Client.Pause;
 using SPTEssentials.Client.RaidModdable;
 using SPTEssentials.Client.Reload;
-using SPTEssentials.Client.Reticle;
 using SPTEssentials.Client.SpecialSlots;
 using SPTEssentials.Client.Sprint;
 using SPTEssentials.Client.Tripwire;
@@ -15,38 +18,61 @@ using SPTEssentials.Client.Tripwire;
 namespace SPTEssentials.Client;
 
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-[BepInDependency("com.SPT.core", "4.1.6")]
-[BepInDependency("com.wtt.commonlib")]
+[BepInDependency("com.sptushonka.core", ">=5.0.0")]
+[BepInDependency("com.wtt.commonlib", ">=4.0.0")]
 [BepInDependency("com.ozen.continuousloadammo", BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency("com.vultify.nvgsightdimmer", BepInDependency.DependencyFlags.SoftDependency)]
-public sealed class SPTEssentialsPlugin : BaseUnityPlugin
+public sealed class SPTEssentialsPlugin : BasePlugin
 {
     internal const string PluginGuid = "com.senze.sptessentials";
-    internal const string PluginName = "Senze - SPT Essentials";
-    internal const string PluginVersion = "1.6.0";
+    internal const string PluginName = "Senze - SPT-Essentials";
+    internal const string PluginVersion = "2.0.0";
 
-    internal static ManualLogSource Log { get; private set; }
+    internal new static ManualLogSource Log { get; private set; }
     internal static EssentialsConfig Settings { get; private set; }
     internal static SPTEssentialsPlugin Instance { get; private set; }
 
-    private RaidPauseModule _pause;
-    private CompactHudController _compactHud;
-    private CustomReticleColorModule _reticleColor;
-    private BreacherModule _breacher;
-    private BreachingChargeModule _breachingCharge;
+    internal EssentialsBehaviour Behaviour { get; private set; }
 
-    private void Awake()
+    public override void Load()
     {
+        Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<PlacedBreachingCharge>();
         Instance = this;
-        Log = Logger;
+        Log = base.Log;
         Settings = new EssentialsConfig(Config);
         CompactHudSettings.Bind(Config, Settings.EnableCompactHud);
+        Behaviour = AddComponent<EssentialsBehaviour>();
+        Behaviour.Initialize();
+        Log.LogInfo($"{PluginName} {PluginVersion} loaded for SPT 5.0.x.");
+    }
 
+    public override bool Unload()
+    {
+        Behaviour.Shutdown();
+        ClientModule.DisablePatches();
+        BreachingChargeIconModule.ReleaseAssets();
+        UnityEngine.Object.Destroy(Behaviour);
+        Instance = null;
+        return true;
+    }
+}
+
+public sealed class EssentialsBehaviour : MonoBehaviour
+{
+    public EssentialsBehaviour(IntPtr pointer) : base(pointer) { }
+
+    private RaidPauseModule _pause;
+    private CompactHudController _compactHud;
+    private BreacherModule _breacher;
+    private BreachingChargeModule _breachingCharge;
+    private AttachmentMoverModule _attachmentMover;
+
+    internal void Initialize()
+    {
         _pause = new RaidPauseModule();
         _compactHud = new CompactHudController();
-        _reticleColor = new CustomReticleColorModule();
         _breacher = new BreacherModule();
         _breachingCharge = new BreachingChargeModule();
+        _attachmentMover = new AttachmentMoverModule();
 
         _pause.EnableSafely();
         new MagazineRetentionModule().EnableSafely();
@@ -57,11 +83,11 @@ public sealed class SPTEssentialsPlugin : BaseUnityPlugin
         new RaidModdableModule().EnableSafely();
         new SprintWhileHealingModule().EnableSafely();
         new SprintWhilePackingMagazinesModule().EnableSafely();
-        _reticleColor.EnableSafely();
         _breacher.EnableSafely();
         _breachingCharge.EnableSafely();
+        new BreachingChargeIconModule().EnableSafely();
+        _attachmentMover.EnableSafely();
 
-        Log.LogInfo($"{PluginName} {PluginVersion} loaded for SPT 4.1.x.");
     }
 
     private void Update()
@@ -69,6 +95,12 @@ public sealed class SPTEssentialsPlugin : BaseUnityPlugin
         _pause?.Update();
         _compactHud?.Tick();
         _breachingCharge?.Update();
+        _attachmentMover?.Update();
+    }
+
+    private void LateUpdate()
+    {
+        _attachmentMover?.LateUpdate();
     }
 
     private void OnGUI()
@@ -76,15 +108,15 @@ public sealed class SPTEssentialsPlugin : BaseUnityPlugin
         _pause?.OnGui();
         _compactHud?.Draw();
         _breachingCharge?.OnGui();
+        _attachmentMover?.Draw();
     }
 
-    private void OnDestroy()
+    internal void Shutdown()
     {
         _pause?.Shutdown();
         _compactHud?.Dispose();
-        _reticleColor?.Shutdown();
         _breacher?.Shutdown();
         _breachingCharge?.Shutdown();
-        Instance = null;
+        _attachmentMover?.Shutdown();
     }
 }

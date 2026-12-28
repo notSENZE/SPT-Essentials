@@ -6,6 +6,6 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../SPTEssentials.Client/Reticle/CustomReticleColorModule.cs" Link="CustomReticleColorModule.cs" />
+    <Compile Include="../../SPTEssentials.Client/AttachmentMover/AttachmentSettings.cs" Link="AttachmentSettings.cs" />
   </ItemGroup>
 </Project>

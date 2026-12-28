@@ -43,15 +43,12 @@ public sealed class UpdateNotificationService(ISptLogger<UpdateNotificationServi
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.Debug($"{ModInfo.LogPrefix} Update check timed out.");
         }
-        catch (HttpRequestException exception)
+        catch (HttpRequestException)
         {
-            logger.Debug($"{ModInfo.LogPrefix} Update check failed: {exception.Message}");
         }
-        catch (JsonException exception)
+        catch (JsonException)
         {
-            logger.Debug($"{ModInfo.LogPrefix} GitHub returned an invalid update response: {exception.Message}");
         }
     }
 
