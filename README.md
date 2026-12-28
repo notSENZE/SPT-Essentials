@@ -1,3 +1,5 @@
+[![SPT-Essentials.png](https://i.postimg.cc/KcgZYLQG/SPT-Essentials.png)](https://postimg.cc/MXqkPnhN)
+
 # ⚠️ IMPORTANT NOTE ⚠️
 My mods will no longer be available on The Forge.
 Under The Forge's rules, mods that aren't released there aren't supported.
@@ -8,7 +10,7 @@ If you experience any issues with my mods, please join my [Discord](https://disc
 SPT Essentials is a kind of QoL modpack that introduces many small improvements and changes to the game to enhance your gaming experience.
 All of the following modules can be turned on and off by pressing “F12.”
 
-**SPT version:** `~4.1.6`  
+**SPT version:** `~5.0.0`  
 **Dependencies:** [WTT - CommonLib](https://sp-mod.com/mod/2310/wtt-commonlib)  
 **FIKA compatibility:** Unknown  
 **Recommendations:** -  
@@ -36,9 +38,6 @@ Do you need more special slots? Here are some more special slots.
 **COMPACT HUD**  
 A small HUD that constantly displays your health, energy, hydration, and grenades.
 
-**CUSTOM RETICLE COLOR**  
-Give your reticle a new color. You can also adjust how light or dark you want it to be.
-
 **KEEP TRIPWIRE INSTALLATION KIT**  
 You set a tripwire trap, but no one walks into it? Take it down and bring it back with you.
 You can also disarm Partizan's traps and take them with you.
@@ -63,6 +62,11 @@ But you can't have surgery and run at the same time. You're not *THE* GOAT.
 
 **RAID MODDABLE**  
 Of course, with a Leatherman multitool, you can take your entire weapon - and I mean the entire weapon - apart right in the middle of a raid.
+
+**ATTACHMENT MOVER**
+Heavily inspired by [Tyfon's Weapon Customizer](https://sp-mod.com/mod/1950/weapon-customizer).  
+With “Attachment Mover,” you can adjust any attachment on your weapon in all possible directions using sliders.
+The default key is `F8` in the Edit menu.
 
 **COMPAT RULES**  
 Okay! This is a bit more complicated and only for advanced users.  
